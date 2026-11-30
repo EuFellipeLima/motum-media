@@ -8,3 +8,7 @@ __pycache__/
 # misc
 *.tmp
 .DS_Store
+
+# scripts output
+manifest.json
+
