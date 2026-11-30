@@ -1,0 +1,10 @@
+# source photos stay on the author's machine
+originals/
+
+# python
+.venv/
+__pycache__/
+
+# misc
+*.tmp
+.DS_Store
