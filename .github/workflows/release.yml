@@ -1,0 +1,68 @@
+name: Draft Media Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (optional, defaults to next vYYYYMMDDNN)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and validate manifest
+        run: |
+          python3 scripts/build_manifest.py
+          python3 -m json.tool manifest.json > /dev/null
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::6}"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TODAY=$(date -u +%Y%m%d)
+            LAST_NUM=$(git tag -l "v${TODAY}*" | sed -E "s/^v${TODAY}([0-9]{2})$/\1/" | sort -n | tail -n 1)
+            NEXT_NUM=$((10#${LAST_NUM:-0} + 1))
+            TAG=$(printf "v%s%02d" "$TODAY" "$NEXT_NUM")
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          SHORT_SHA="${{ steps.meta.outputs.short_sha }}"
+          VEHICLES_COUNT=$(jq '.vehicles | length' manifest.json)
+          PHOTOS_COUNT=$(jq '[.vehicles[].photos | length] | add // 0' manifest.json)
+
+          NOTES=$(cat <<EOF
+          Media manifest generated from commit [\`${SHORT_SHA}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}).
+
+          - **Vehicles indexed:** ${VEHICLES_COUNT}
+          - **Total photos:** ${PHOTOS_COUNT}
+          EOF
+          )
+
+          gh release create "$TAG" manifest.json \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "$TAG" \
+            --notes "$NOTES"
